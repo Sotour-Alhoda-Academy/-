@@ -427,12 +427,33 @@ function normalizedTextWithMap(value){
   while(text.endsWith(" ")){text=text.slice(0,-1);map.pop();}
   return {text,map};
 }
+function findCompactNormalizedSpan(raw,needle){
+  const mapped=normalizedTextWithMap(raw),target=norm(needle).replace(/\\s+/g,"");
+  if(!target)return null;
+  let compact="",map=[];
+  for(let i=0;i<mapped.text.length;i++){
+    if(mapped.text[i]===" ")continue;
+    compact+=mapped.text[i];
+    map.push(mapped.map[i]);
+  }
+  let from=0,index;
+  while((index=compact.indexOf(target,from))!==-1){
+    const before=index>0?compact[index-1]:"";
+    const after=compact[index+target.length]||"";
+    if(!/[ء-ي]/.test(before)&&!/[ء-ي]/.test(after)){
+      return {start:map[index],end:map[index+target.length-1]+1};
+    }
+    from=index+1;
+  }
+  return null;
+}
 function findNormalizedSpan(raw,needle){
   const mapped=normalizedTextWithMap(raw),target=norm(needle);
   if(!target)return null;
   const index=mapped.text.indexOf(target);
-  if(index<0)return null;
-  return {start:mapped.map[index],end:mapped.map[index+target.length-1]+1};
+  if(index>=0)return {start:mapped.map[index],end:mapped.map[index+target.length-1]+1};
+  /* مطابقة الاسم نفسه عند حذف المسافات بين أجزائه، مع الحفاظ على موضعه في النص الأصلي. */
+  return findCompactNormalizedSpan(raw,needle);
 }
 function extractTeacherTime(text, teacherName){
   const raw=String(text||"");
@@ -460,8 +481,9 @@ const hasToken=(haystack,needle)=>{
   }
   return false;
 };
+const hasCompactToken=(haystack,needle)=>!!findCompactNormalizedSpan(haystack,needle);
 /* عند تداخل الأسماء نختار الاسم الكامل الأطول، لا أول قالب في القائمة. */
-const exact=teachers.filter(t=>hasToken(n,norm(t.name)))
+const exact=teachers.filter(t=>hasToken(n,norm(t.name))||hasCompactToken(text,t.name))
   .sort((a,b)=>norm(b.name).length-norm(a.name).length);
 if(exact.length){
   const longest=norm(exact[0].name).length;
@@ -476,7 +498,7 @@ for(const t of teachers){
   const parts=norm(t.name).split(" ").filter(Boolean);
   for(let count=2;count<=parts.length;count++){
     const prefix=parts.slice(0,count).join(" ");
-    if(hasToken(n,prefix)){
+    if(hasToken(n,prefix)||hasCompactToken(text,prefix)){
       if(count>longestPrefix){longestPrefix=count;prefixMatches=[t];}
       else if(count===longestPrefix&&!prefixMatches.some(x=>x.id===t.id))prefixMatches.push(t);
     }
