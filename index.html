@@ -314,20 +314,17 @@ function extractTimes(text){
   let raw=digits(String(text||"").replace(/[ًٌٍَُِّْـ]/g,""))
     .replace(/[٫٬]/g,".")
     .replace(/[–—−]/g,"-")
-    .replace(/\bالى\b/g,"إلى")
-    .replace(/\bالا\b/g,"إلا")
+    .replace(/الى/g,"إلى")
+    .replace(/الا/g,"إلا")
     .trim();
 
   function point(value, inheritedPeriod){
-    let s=String(value||"").trim().replace(/^(?:من\s*)/i,"").trim();
+    let s=String(value||"").trim().replace(/^من\s*/i,"").trim();
     let period="";
     const pm=s.match(new RegExp("("+P+")\\s*$","i"));
     if(pm){period=pm[1];s=s.slice(0,pm.index).trim();}
     if(!period)period=inheritedPeriod||"";
-    let m=s.match(/^(\d{1,2})\s*(?:(?:و\s*)?(ربع(?:\s*ساعة)?|ثلث|نص|نصف)|(إلا|الا)\s*(ربع|ثلث)|[:.]\s*(\d{1,2})|\s+(\d{1,2})\s*د(?:قيقة)?(?:ً)? )?$/i);
-    if(!m){
-      m=s.match(/^(\d{1,2})\s*(?:(?:و\s*)?(ربع(?:\s*ساعة)?|ثلث|نص|نصف)|(إلا|الا)\s*(ربع|ثلث)|[:.]\s*(\d{1,2})|\s+(\d{1,2})\s*د(?:قيقة)?)?$/i);
-    }
+    const m=s.match(/^(\d{1,2})\s*(?:(?:و\s*)?(ربع(?:\s*ساعة)?|ثلث|نص|نصف)|(إلا|الا)\s*(ربع|ثلث)|[:.]\s*(\d{1,2})|\s+(\d{1,2})\s*د(?:قيقة|قيقه)?)?$/i);
     if(!m)return null;
     let h=Number(m[1]),mi=0;
     if(m[2]){
@@ -337,24 +334,28 @@ function extractTimes(text){
       h=(h+23)%24;
       mi=m[4]==="ثلث"?40:45;
     }else if(m[5]!==undefined){
-      mi=Number(m[5]);
+      mi=(m[5]==="5")?30:Number(m[5]);
     }else if(m[6]!==undefined){
       mi=Number(m[6]);
     }
     if(mi>59)return null;
-    const result=timeToMin(String(h)+"."+String(mi).padStart(2,"0"),period);
-    return result===null?null:{value:result,period};
+    let hh=h;
+    const k=meridiemKind(period);
+    if(k==="pm"&&hh<12)hh+=12;
+    if(k==="am"&&hh===12)hh=0;
+    if(hh>23)return null;
+    return {value:hh*60+mi,period,hour:h};
   }
 
   function finish(a,b,sharedPeriod){
     if(!a||!b)return null;
     let start=a.value,end=b.value;
     const endPeriod=b.period||sharedPeriod||"";
-    const startPeriod=a.period||sharedPeriod||"";
+    const startPeriod=a.period||"";
     if(end<=start){
-      if(endPeriod && meridiemKind(endPeriod)==="pm" && !startPeriod){
-        const morning=timeToMin(String(Math.floor(start/60)%12||12)+".00","ص");
-        if(morning!==null && end>morning)start=morning;
+      if(endPeriod&&meridiemKind(endPeriod)==="pm"&&!startPeriod&&a.hour<12){
+        const morning=timeToMin(String(a.hour)+".00","ص");
+        if(morning!==null&&b.value>morning)start=morning;
       }
       if(end<=start)end+=1440;
     }
@@ -362,15 +363,14 @@ function extractTimes(text){
   }
 
   /* مدى صريح: من 4 إلى 5 وربع، 5 ل 5 ونص، 4-6:30. */
-  const sep=raw.match(/^(?:من\s*)?(.+?)\s*(?:إلى|الي|حتى|ل|-)\s*(.+)$/i);
+  const sep=raw.match(/^(?:من\s*)?(.+?)\s*(?:إلى|حتى|ل|-)\s*(.+)$/i);
   if(sep){
     const a=point(sep[1]),b=point(sep[2],a&&a.period);
     const r=finish(a,b,b&&b.period);
     if(r)return r;
   }
 
-  /* الصيغة المختصرة بالنقطتين: 4:5.5 تعني من 4 إلى 5:30.
-     أما 4:15 أو 4:20 أو 4:30 فهي وقت واحد ومدته الافتراضية ساعة. */
+  /* 4:5.5 تعني من 4 إلى 5:30؛ 4:15 و4:20 و4:30 أوقات مفردة. */
   const colon=raw.match(/^(\d{1,2})\s*:\s*(\d{1,2})(?:\s*[.]\s*(\d{1,2}))?\s*("+P+")?$/i);
   if(colon){
     if(colon[3]!==undefined){
@@ -381,11 +381,10 @@ function extractTimes(text){
     }else{
       const mm=Number(colon[2]);
       if([0,15,20,30].includes(mm)){
-        const a=point(colon[1]+"."+String(mm).padStart(2,"0"),colon[3]||"");
+        const a=point(colon[1]+":"+String(mm).padStart(2,"0"),colon[3]||"");
         if(a)return {start:a.value,end:a.value+60,explicit:false};
       }else{
-        const a=point(colon[1],colon[3]||"");
-        const b=point(colon[2],colon[3]||"");
+        const a=point(colon[1]),b=point(colon[2],colon[3]||"");
         const r=finish(a,b,colon[3]||"");
         if(r)return r;
       }
@@ -393,10 +392,10 @@ function extractTimes(text){
   }
 
   /* وقتان متتاليان دون فاصل: 4 4:30، 4 5.5، 4 5 وربع. */
-  const spaced=raw.match(/^(\d{1,2})\s{1,}(.+)$/);
+  const spaced=raw.match(/^(\d{1,2})\s+(.+)$/);
   if(spaced){
     const second=spaced[2].trim();
-    if(/[.:]|و|إلا|الا|دقيقة|دقيقه/i.test(second)){
+    if(/[.:]|و|إلا|دقيقة|دقيقه/i.test(second)){
       const a=point(spaced[1]),b=point(second,a&&a.period);
       const r=finish(a,b,b&&b.period);
       if(r)return r;
