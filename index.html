@@ -330,13 +330,13 @@ function extractTimes(text){
     if(m[2]){
       const w=m[2].replace(/\s/g,"");
       mi=/ربع|quarter/i.test(w)?15:/ثلث|third/i.test(w)?20:30;
-    }else if(m[4]){
+    }else if(m[3]){
       h=(h+23)%24;
-      mi=/ثلث|third/i.test(m[4])?40:45;
+      mi=/ثلث|third/i.test(m[3])?40:45;
+    }else if(m[4]!==undefined){
+      mi=(m[4]==="5")?30:Number(m[4]);
     }else if(m[5]!==undefined){
-      mi=(m[5]==="5")?30:Number(m[5]);
-    }else if(m[6]!==undefined){
-      mi=Number(m[6]);
+      mi=Number(m[5]);
     }
     if(mi>59)return null;
     let hh=h;
