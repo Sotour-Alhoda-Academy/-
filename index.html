@@ -310,136 +310,104 @@ function fmt(x){
   return String(hh).padStart(2,"0")+":"+String(m).padStart(2,"0")+" "+s;
 }
 function extractTimes(text){
-  /*
-    قواعد المواعيد:
-    - رقم واحد مثل 9 = من 9 إلى 10.
-    - 9.30 = 9:30 (نصف ساعة)، وكذلك ٩٫٣٠.
-    - وجود : بين رقمين في رسائل المعلمات يعني مدى زمني: 8:10 = 8 إلى 10، وليس 8:10 دقيقة.
-    - 9 : 10 ص = 9 إلى 10 صباحًا.
-    - 5 إلى 6 م = 5 إلى 6 مساءً.
-    - ص = صباحًا.
-    - م/ظ/ع/ز/ظهر/عصر/مساء/ليل/PM = مساءً.
-  */
-  let raw=String(text||"")
-    .replace(/[ًٌٍَُِّْ]/g,"")
-    .replace(/(\d)\s*[،,]\s*(\d{1,2})(?=\s*(?:صباح(?:ا|ً)?|مساء(?:ا|ً)?|ظهر(?:ا|ً)?|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm|$))/gi,"$1.$2")
-    .replace(/[،,]/g," ")
+  const P="(?:صباح(?:ا|ً)?|الصباح|الصبح|مساء(?:ا|ً)?|المساء|الظهر|ظهر(?:ا|ً)?|العصر|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm)";
+  let raw=digits(String(text||"").replace(/[ًٌٍَُِّْـ]/g,""))
     .replace(/[٫٬]/g,".")
     .replace(/[–—−]/g,"-")
-    .replace(/[–—−]/g,"-")
+    .replace(/\bالى\b/g,"إلى")
+    .replace(/\bالا\b/g,"إلا")
     .trim();
-  raw=digits(raw);
-  /* تحويل صيغ ونصف/ونص قبل توحيد رمز ص/م، حتى تُقرأ ٧ ونصف م كمساءً. */
-  raw=raw.replace(/(\d{1,2})\s*و\s*(?:ربع(?:\s*ساعة)?)/g,"$1.15");
-  raw=raw.replace(/(\d{1,2})\s*و\s*ثلث/g,"$1.20");
-  raw=raw.replace(/(\d{1,2})\s*و\s*(?:نصف|نص)/g,"$1.30");
-  /* توحيد دلالة الوقت إلى AM/PM قبل أي محاولة لاستخراج الساعة.
-     يدعم الصيغ المختصرة والكاملة، مع أو بدون مسافة، ومع أل والتنوين. */
-  raw=raw.replace(/(\d{1,2}(?:\s*[.:]\s*(?:00|15|20|30))?)\s*(الصباح|الصبح|صباحا?|المساء|مساءا?|الظهر|ظهرا?|العصر|عصرا?|ص|م|ظ|ع|am|pm)(?=$|[^ء-يA-Za-z])/gi,
-    (whole,num,suffix)=>num+" "+(meridiemKind(suffix)==="am"?"AM":"PM"));
-  /* مدى مباشر بالنقطة أو النقطتين: 8.10 / ٨.١٠ / 8..10 / ٨..١٠ */
-  const dotRange=/(?:^|\s)(\d{1,2})\s*\.\s*\.?\s*(\d{1,2})\s*(صباح(?:ا|ً)?|مساء(?:ا|ً)?|ظهر(?:ا|ً)?|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm)?(?=\s*$)/i;
-  let dr=raw.match(dotRange);
-  if(dr && !["00","15","20","30"].includes(dr[2])){
-    let ds=dr[3]||"";
-    let da=timeToMin(dr[1],ds), db=timeToMin(dr[2],ds);
-    if(da!==null&&db!==null){
-      if(db<=da && ds && meridiemKind(ds)==="pm" && +dr[1]<12) da=timeToMin(dr[1],"ص");
-      if(db<=da) db+=1440;
-      return {start:da,end:db,explicit:true};
+
+  function point(value, inheritedPeriod){
+    let s=String(value||"").trim().replace(/^(?:من\s*)/i,"").trim();
+    let period="";
+    const pm=s.match(new RegExp("("+P+")\\s*$","i"));
+    if(pm){period=pm[1];s=s.slice(0,pm.index).trim();}
+    if(!period)period=inheritedPeriod||"";
+    let m=s.match(/^(\d{1,2})\s*(?:(?:و\s*)?(ربع(?:\s*ساعة)?|ثلث|نص|نصف)|(إلا|الا)\s*(ربع|ثلث)|[:.]\s*(\d{1,2})|\s+(\d{1,2})\s*د(?:قيقة)?(?:ً)? )?$/i);
+    if(!m){
+      m=s.match(/^(\d{1,2})\s*(?:(?:و\s*)?(ربع(?:\s*ساعة)?|ثلث|نص|نصف)|(إلا|الا)\s*(ربع|ثلث)|[:.]\s*(\d{1,2})|\s+(\d{1,2})\s*د(?:قيقة)?)?$/i);
     }
-  }
-  /* المدى بالنقطة: 8.10 أو ٨.١٠ = من 8 إلى 10، وكذلك 8..10. */
-  raw=raw.replace(/(\d{1,2})\s*\.\s*\.\s*(\d{1,2})/g,"$1-$2");
-  raw=raw.replace(/\b(\d{1,2})\s*\.\s*(\d{1,2})(?=\s*(?:صباح(?:ا|ً)?|مساء(?:ا|ً)?|ظهر(?:ا|ً)?|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm|$))/gi,(m,a,b)=>((b==="00"||b==="15"||b==="20"||b==="30")?m:(a+"-"+b)));
-  /* 11.5 بعد النقطتين تعني 11:30، مثل 10:11.5 و ١٠:١١.٥. */
-  raw=raw.replace(/(\d{1,2})\s*:\s*(\d{1,2})\s*\.\s*5/g,"$1:$2.30");
-  /* صيغ شائعة مثل ٩ ونص / ١٠ونصف / ٨ و نصف تعني :30. */
-  raw=raw.replace(/(\d{1,2})\s*و\s*(?:نص|نصف)/g,"$1.30");
-  /* صيغ الساعة والنصف المكتوبة متصلة: 3.30 عصرا / ٣.٣٠عصرا / 3.30م */
-  raw=raw.replace(/(\d{1,2})\s*[.٫]\s*30(?=\s*(?:صباح(?:ا|ً)?|مساء(?:ا|ً)?|ظهر(?:ا|ً)?|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm)\b)/gi,"$1.30");
-
-  const P="(?:صباح(?:ا|ً)?|مساء(?:ا|ً)?|ظهر(?:ا|ً)?|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm)";
-  const NUM="(\\d{1,2}(?:\\s*\\.\\s*(?:00|15|20|30))?)";
-
-  /* أولًا: المدى المكتوب بالنقطتين أو إلى/حتى/الشرطة.
-     النقطتان هنا مقصودهما 9:10 = 9 إلى 10، لا 9:10 دقيقة. */
-    /* 11:30 و10:00 = وقت بالساعة والدقائق. أما 9:10 و8:10 فمدى زمني. */
-  const clockColon=/(?:^|[^0-9])(\d{1,2})\s*:\s*(00|15|20|30)\s*(صباح(?:ا|ً)?|مساء(?:ا|ً)?|ظهر(?:ا|ً)?|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm)?(?=$|[^ء-يA-Za-z])/i;
-  let cm=raw.match(clockColon);
-  if(cm){
-    let a=timeToMin(cm[1]+"."+cm[2],cm[3]||"");
-    if(a!==null)return {start:a,end:a+60,explicit:false};
-  }
-
-const COLONNUM="(\\d{1,2}(?:\\s*[.\\u066b]\\s*(?:00|15|20|30|[0-5]?\\d))?)";
-       const colonHalfRange=/\b(\d{1,2})\s*:\s*(\d{1,2})\s*\.\s*5\s*(صباح(?:ا|ً)?|مساء(?:ا|ً)?|ظهر(?:ا|ً)?|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm)?\b/i;
-  let ch=raw.match(colonHalfRange);
-  if(ch){
-    let suffix=ch[3]||"";
-    let a=timeToMin(ch[1],suffix);
-    let b=timeToMin(ch[2]+".30",suffix);
-    if(a!==null&&b!==null){
-      if(b<=a && suffix && meridiemKind(suffix)==="pm" && +ch[1]<12) a=timeToMin(ch[1],"ص");
-      if(b<=a)b+=1440;
-      return {start:a,end:b,explicit:true};
+    if(!m)return null;
+    let h=Number(m[1]),mi=0;
+    if(m[2]){
+      const w=m[2].replace(/\s/g,"");
+      mi=/ربع/.test(w)?15:/ثلث/.test(w)?20:30;
+    }else if(m[3]){
+      h=(h+23)%24;
+      mi=m[4]==="ثلث"?40:45;
+    }else if(m[5]!==undefined){
+      mi=Number(m[5]);
+    }else if(m[6]!==undefined){
+      mi=Number(m[6]);
     }
+    if(mi>59)return null;
+    const result=timeToMin(String(h)+"."+String(mi).padStart(2,"0"),period);
+    return result===null?null:{value:result,period};
   }
 
-const colonRange=new RegExp(COLONNUM+"\\s*:\\s*"+COLONNUM+"\\s*("+P+")?","i");
-  let m=raw.match(colonRange);
-  if(m){
-    let suffix=m[3]||"";
-    /* إذا كانت الدلالة مكتوبة مرة واحدة بعد المدى، فهي للوقتَين معًا. */
-    let a=timeToMin(m[1].replace(/\s/g,""),suffix);
-    let b=timeToMin(m[2].replace(/\s/g,""),suffix);
-    if(a!==null&&b!==null){
-      /* حالة مثل 10:8 م: إذا كان وقت البداية بلا دلالة والـPM عند النهاية،
-         فالأقرب المقصود 10 صباحًا إلى 8 مساءً، لا 10 مساءً إلى 8 مساءً في اليوم التالي. */
-      if(b<=a && suffix && meridiemKind(suffix)==="pm" && !m[1].includes("ص")){
-        let rawA=+m[1].replace(/\s/g,"").split(".")[0];
-        let amStart=timeToMin(String(rawA),"ص");
-        if(amStart!==null && b>amStart){a=amStart;}
+  function finish(a,b,sharedPeriod){
+    if(!a||!b)return null;
+    let start=a.value,end=b.value;
+    const endPeriod=b.period||sharedPeriod||"";
+    const startPeriod=a.period||sharedPeriod||"";
+    if(end<=start){
+      if(endPeriod && meridiemKind(endPeriod)==="pm" && !startPeriod){
+        const morning=timeToMin(String(Math.floor(start/60)%12||12)+".00","ص");
+        if(morning!==null && end>morning)start=morning;
       }
-      if(b<=a)b+=1440;
-      return {start:a,end:b,explicit:true};
+      if(end<=start)end+=1440;
     }
+    return {start,end,explicit:true};
   }
 
-  const rangeRe=new RegExp(
-    NUM+"\\s*("+P+")?\\s*(?:إلى|الى|الي|حتى|من|ل|-)\\s*"+
-    NUM+"\\s*("+P+")?","i"
-  );
-  m=raw.match(rangeRe);
-  if(m){
-    let p1=m[2]||"",p2=m[4]||p1;
-    /* إذا كانت الدلالة موجودة بعد النهاية فقط مثل 5 إلى 6 عصرا،
-       فهي تخص البداية والنهاية معًا. */
-    if(!m[2] && m[4])p1=m[4];
-    let a=timeToMin(m[1].replace(/\s/g,""),p1);
-    let b=timeToMin(m[3].replace(/\s/g,""),p2);
-    if(a!==null&&b!==null){
-      if(b<=a){
-        /* لو كتب 10 - 8 م فالمقصود عادة 10 صباحًا إلى 8 مساءً،
-           لأن الدلالة المسائية موجودة عند النهاية فقط. */
-        if(!m[2] && m[4] && meridiemKind(m[4])==="pm" && a<12*60) a=timeToMin(m[1].replace(/\s/g,""),"ص");
-        if(b<=a)b+=1440;
+  /* مدى صريح: من 4 إلى 5 وربع، 5 ل 5 ونص، 4-6:30. */
+  const sep=raw.match(/^(?:من\s*)?(.+?)\s*(?:إلى|الي|حتى|ل|-)\s*(.+)$/i);
+  if(sep){
+    const a=point(sep[1]),b=point(sep[2],a&&a.period);
+    const r=finish(a,b,b&&b.period);
+    if(r)return r;
+  }
+
+  /* الصيغة المختصرة بالنقطتين: 4:5.5 تعني من 4 إلى 5:30.
+     أما 4:15 أو 4:20 أو 4:30 فهي وقت واحد ومدته الافتراضية ساعة. */
+  const colon=raw.match(/^(\d{1,2})\s*:\s*(\d{1,2})(?:\s*[.]\s*(\d{1,2}))?\s*("+P+")?$/i);
+  if(colon){
+    if(colon[3]!==undefined){
+      const a=point(colon[1],colon[4]||"");
+      const b=point(colon[2]+"."+colon[3],colon[4]||"");
+      const r=finish(a,b,colon[4]||"");
+      if(r)return r;
+    }else{
+      const mm=Number(colon[2]);
+      if([0,15,20,30].includes(mm)){
+        const a=point(colon[1]+"."+String(mm).padStart(2,"0"),colon[3]||"");
+        if(a)return {start:a.value,end:a.value+60,explicit:false};
+      }else{
+        const a=point(colon[1],colon[3]||"");
+        const b=point(colon[2],colon[3]||"");
+        const r=finish(a,b,colon[3]||"");
+        if(r)return r;
       }
-      return {start:a,end:b,explicit:true};
     }
   }
 
-  /* وقت واحد: 9 أو 9.15 أو 9.20 أو 9.30 أو 9 وربع/وثلث/ونصف = ساعة واحدة كاملة. */
-  const halfRe=new RegExp("(?:^|[^0-9])"+NUM+"\\s*(?:و\\s*نص|ونص|و\\s*نصف|ونصف)?\\s*("+P+")?(?=$|[^0-9])","i");
-  m=raw.match(halfRe);
-  if(m){
-    let val=m[1].replace(/\s/g,"");
-    let a=timeToMin(val,m[2]||"");
-    if(a!==null)return {start:a,end:a+60,explicit:false};
+  /* وقتان متتاليان دون فاصل: 4 4:30، 4 5.5، 4 5 وربع. */
+  const spaced=raw.match(/^(\d{1,2})\s{1,}(.+)$/);
+  if(spaced){
+    const second=spaced[2].trim();
+    if(/[.:]|و|إلا|الا|دقيقة|دقيقه/i.test(second)){
+      const a=point(spaced[1]),b=point(second,a&&a.period);
+      const r=finish(a,b,b&&b.period);
+      if(r)return r;
+    }
   }
+
+  /* وقت واحد فقط: أي وقت مفهوم يُمنح ساعة كاملة. */
+  const one=point(raw);
+  if(one)return {start:one.value,end:one.value+60,explicit:false};
   return null;
 }
-
 function normalizedTextWithMap(value){
   const raw=String(value||"");
   let text="",map=[];
