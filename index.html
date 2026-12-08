@@ -351,22 +351,29 @@ function extractTimes(text){
     if(!a||!b)return null;
     let start=a.value,end=b.value;
     const endPeriod=b.period||sharedPeriod||"";
-    const startPeriod=a.period||"";
     if(end<=start){
-      if(endPeriod&&meridiemKind(endPeriod)==="pm"&&!startPeriod&&a.hour<12){
+      if(endPeriod&&meridiemKind(endPeriod)==="pm"&&a.hour<12&&b.hour<12){
         const morning=timeToMin(String(a.hour)+".00","ص");
-        if(morning!==null&&b.value>morning)start=morning;
+        if(morning!==null)start=morning;
       }
       if(end<=start)end+=1440;
     }
     return {start,end,explicit:true};
   }
+  function rangePoints(left,right,period){
+    let b=point(right,period||"");
+    let a=point(left,b&&b.period||period||"");
+    if(!b){
+      a=point(left,period||"");
+      b=point(right,a&&a.period||period||"");
+    }
+    return finish(a,b,(b&&b.period)||period||"");
+  }
 
   /* مدى صريح: من 4 إلى 5 وربع، 5 ل 5 ونص، 4-6:30. */
   const sep=raw.match(/^(?:من\s*)?(.+?)\s*(?:إلى|حتى|ل|-)\s*(.+)$/i);
   if(sep){
-    const a=point(sep[1]),b=point(sep[2],a&&a.period);
-    const r=finish(a,b,b&&b.period);
+    const r=rangePoints(sep[1],sep[2]);
     if(r)return r;
   }
 
@@ -374,9 +381,7 @@ function extractTimes(text){
   const colon=raw.match(/^(\d{1,2})\s*:\s*(\d{1,2})(?:\s*[.]\s*(\d{1,2}))?\s*("+P+")?$/i);
   if(colon){
     if(colon[3]!==undefined){
-      const a=point(colon[1],colon[4]||"");
-      const b=point(colon[2]+"."+colon[3],colon[4]||"");
-      const r=finish(a,b,colon[4]||"");
+      const r=rangePoints(colon[1],colon[2]+"."+colon[3],colon[4]||"");
       if(r)return r;
     }else{
       const mm=Number(colon[2]);
@@ -384,8 +389,7 @@ function extractTimes(text){
         const a=point(colon[1]+":"+String(mm).padStart(2,"0"),colon[3]||"");
         if(a)return {start:a.value,end:a.value+60,explicit:false};
       }else{
-        const a=point(colon[1]),b=point(colon[2],colon[3]||"");
-        const r=finish(a,b,colon[3]||"");
+        const r=rangePoints(colon[1],colon[2],colon[3]||"");
         if(r)return r;
       }
     }
@@ -396,8 +400,7 @@ function extractTimes(text){
   if(spaced){
     const second=spaced[2].trim();
     if(/[.:]|و|إلا|دقيقة|دقيقه/i.test(second)){
-      const a=point(spaced[1]),b=point(second,a&&a.period);
-      const r=finish(a,b,b&&b.period);
+      const r=rangePoints(spaced[1],second);
       if(r)return r;
     }
   }
