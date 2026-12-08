@@ -330,7 +330,7 @@ function extractTimes(text){
     if(m[2]){
       const w=m[2].replace(/\s/g,"");
       mi=/ربع|quarter/i.test(w)?15:/ثلث|third/i.test(w)?20:30;
-    }else if(m[4]!==undefined){
+    }else if(m[4]){
       h=(h+23)%24;
       mi=/ثلث|third/i.test(m[4])?40:45;
     }else if(m[5]!==undefined){
