@@ -290,9 +290,13 @@ function meridiemKind(p){
   if(!p)return "";
   /* كل صيغ الصباح تُوحّد إلى ص، بما فيها الصبح والصباح. */
   if(/^(ص|صباح|صباحا|صبح|am|morning)$/.test(p))return "am";
-  /* الظهر والعصر والمساء والاختصارات ظ/ع/م وكذلك evening/afternoon/night تُوحّد إلى م. */
+  /* الظهر يُحسب ضمن فترة ما بعد الظهر، لكن نحتفظ بعلامته ظ عند العرض. */
   if(/^(م|مساء|مساءا|ظهر|ظهرا|عصر|عصرا|ظ|ع|pm|afternoon|evening|night)$/.test(p))return "pm";
   return "";
+}
+function isNoonPeriod(p){
+  p=String(p||"").toLowerCase().replace(/[أإآ]/g,"ا").replace(/[ًٌٍَُِّْـ]/g,"").replace(/\s+/g,"").replace(/^ال/,"");
+  return /^(ظ|ظهر|ظهرا)$/.test(p);
 }
 function timeToMin(v,p){
   v=digits(String(v||"")).trim();
@@ -305,9 +309,17 @@ function timeToMin(v,p){
   if(h>23||mi>59)return null;
   return h*60+mi;
 }
-function fmt(x){
-  x=((x%1440)+1440)%1440;let h=Math.floor(x/60),m=x%60,s=h>=12?"م":"ص",hh=h%12||12;
+function fmt(x,period){
+  x=((x%1440)+1440)%1440;let h=Math.floor(x/60),m=x%60,s=isNoonPeriod(period)?"ظ":h>=12?"م":"ص",hh=h%12||12;
   return String(hh).padStart(2,"0")+":"+String(m).padStart(2,"0")+" "+s;
+}
+function fmtInGroup(x,g){
+  if(x===g.start)return fmt(x,g.startPeriod);
+  if(x===g.end)return fmt(x,g.endPeriod);
+  const minute=((x%1440)+1440)%1440;
+  if(isNoonPeriod(g.startPeriod))return fmt(x,g.startPeriod);
+  if(isNoonPeriod(g.endPeriod)&&minute>=720)return fmt(x,g.endPeriod);
+  return fmt(x);
 }
 function extractTimes(text){
   const P="(?:صباح(?:ا|ً)?|الصباح|الصبح|مساء(?:ا|ً)?|المساء|الظهر|ظهر(?:ا|ً)?|العصر|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm|morning|afternoon|evening|night)";
@@ -358,7 +370,7 @@ function extractTimes(text){
       }
       if(end<=start)end+=1440;
     }
-    return {start,end,explicit:true};
+    return {start,end,explicit:true,startPeriod:a.period||sharedPeriod||"",endPeriod:b.period||sharedPeriod||""};
   }
   function rangePoints(left,right,period){
     let b=point(right,period||"");
@@ -387,7 +399,7 @@ function extractTimes(text){
       const mm=Number(colon[2]);
       if([0,15,20,30].includes(mm)){
         const a=point(colon[1]+":"+String(mm).padStart(2,"0"),colon[3]||"");
-        if(a)return {start:a.value,end:a.value+60,explicit:false};
+        if(a)return {start:a.value,end:a.value+60,explicit:false,startPeriod:a.period||"",endPeriod:a.period||""};
       }else{
         const r=rangePoints(colon[1],colon[2],colon[3]||"");
         if(r)return r;
@@ -407,7 +419,7 @@ function extractTimes(text){
 
   /* وقت واحد فقط: أي وقت مفهوم يُمنح ساعة كاملة. */
   const one=point(raw);
-  if(one)return {start:one.value,end:one.value+60,explicit:false};
+  if(one)return {start:one.value,end:one.value+60,explicit:false,startPeriod:one.period||"",endPeriod:one.period||""};
   return null;
 }
 function normalizedTextWithMap(value){
@@ -721,7 +733,7 @@ function renderSchedulePreview(){
     '<th>النص الأصلي</th><th>تحليل الميعاد</th><th>تحليل الاسم</th><th>السعة</th>'+
     '</tr></thead><tbody>'+
     schedule.map(slot=>'<tr><td>'+esc(slot.sourceLine||"")+
-      '</td><td>'+fmt(slot.start)+' - '+fmt(slot.end)+'</td><td><b>'+esc(slot.teacherName)+'</b></td><td>'+Math.floor((slot.end-slot.start)/duration)+'</td></tr>').join("")+
+      '</td><td>'+fmtInGroup(slot.start,slot)+' - '+fmtInGroup(slot.end,slot)+'</td><td><b>'+esc(slot.teacherName)+'</b></td><td>'+Math.floor((slot.end-slot.start)/duration)+'</td></tr>').join("")+
     '</tbody></table></div>';
 }
 function parseSchedule(){
@@ -764,7 +776,7 @@ for(let i=0;i<lines.length;i++){
     }
     if(!r){scheduleIssues.push({line:i,text:lines[i],reason:"تعرفت على المعلمة لكن لم أفهم وقتها."});continue;}
   }
-  schedule.push({teacherId:t.id,teacherName:t.name,start:r.start,end:r.end,explicit:r.explicit,sourceLine:line});
+  schedule.push({teacherId:t.id,teacherName:t.name,start:r.start,end:r.end,startPeriod:r.startPeriod||"",endPeriod:r.endPeriod||"",explicit:r.explicit,sourceLine:line});
   if(consumedNextLine) i++;
 }
 /* نحافظ على المدة التي كتبتها المعلمة كما هي؛ لا نفرض حدًا أدنى أو أقصى ثابتًا. */
@@ -935,7 +947,7 @@ function distribute(){
   const normalStudents=students.filter(s=>s.riwayah!=="قالون");
   if(qStudents.length&&!qids.length)throw new Error("يوجد طالبات قالون، اختاري معلمة أو أكثر لقالون.");
 
-  let groups=schedule.map(s=>({teacherId:s.teacherId,teacherName:s.teacherName,start:s.start,end:s.end,capacity:Math.floor((s.end-s.start)/examDuration),students:[]})).filter(g=>g.capacity>0);
+  let groups=schedule.map(s=>({teacherId:s.teacherId,teacherName:s.teacherName,start:s.start,end:s.end,startPeriod:s.startPeriod||"",endPeriod:s.endPeriod||"",capacity:Math.floor((s.end-s.start)/examDuration),students:[]})).filter(g=>g.capacity>0);
   if(!groups.length)throw new Error("لا توجد مواعيد صالحة.");
 
   const qGroups=groups.filter(g=>qids.includes(g.teacherId));
@@ -1014,7 +1026,7 @@ let blank="\n\n";
 
 let out="*🌷( قائمه اختبار)🌷*"+blank;
 out+="*المعلمة: "+name+"*"+blank;
-out+="🕐 "+fmt(actualStart)+" - "+fmt(actualEnd)+blank;
+out+="🕐 "+fmtInGroup(actualStart,g)+" - "+fmtInGroup(actualEnd,g)+blank;
 out+="🔢 عدد الطالبات: "+g.students.length+blank;
 out+="•┈•┈•┈•┈⊰✿✿✿✿⊱┈•┈•┈•┈"+blank;
 
@@ -1022,7 +1034,7 @@ out+="•┈•┈•┈•┈⊰✿✿✿✿⊱┈•┈•┈•┈"+blank;
    الأرقام القديمة الموجودة في قائمة الإدخال لا تنتقل */
 g.students.forEach((s,i)=>{
   out+=(i+1)+") "+s.name+(s.riwayah==="قالون"?" — قالون":"")+"\n";
-  out+=fmt(s.start)+" - "+fmt(s.end);
+  out+=fmtInGroup(s.start,g)+" - "+fmtInGroup(s.end,g);
   if(i<g.students.length-1) out+=blank;
 });
 
@@ -1081,7 +1093,7 @@ if(students.some(s=>s.riwayah==="قالون" && !groups.some(g=>g.students.inclu
 buildReview(groups);
 groups.forEach(g=>{
 let out=buildOutput(g),div=document.createElement("div");div.className="result";
-div.innerHTML="<h3>🌷 "+esc(g.teacherName)+"</h3><div class='small'>"+fmt(g.start)+" - "+fmt(g.start+g.students.length*examDuration)+" | "+g.students.length+" طالبة</div><div class='buttons'><button class='green' onclick='copyList(this)'>📋 نسخ القائمة</button></div><pre>"+esc(out)+"</pre>";
+div.innerHTML="<h3>🌷 "+esc(g.teacherName)+"</h3><div class='small'>"+fmtInGroup(g.start,g)+" - "+fmtInGroup(g.start+g.students.length*examDuration,g)+" | "+g.students.length+" طالبة</div><div class='buttons'><button class='green' onclick='copyList(this)'>📋 نسخ القائمة</button></div><pre>"+esc(out)+"</pre>";
 res.appendChild(div)
 });
 renderStudentSearch();
@@ -1095,7 +1107,7 @@ const res=document.getElementById("results"); if(!res||!generatedGroups.length)r
 res.innerHTML="";
 generatedGroups.forEach(g=>{
   const out=buildOutput(g),div=document.createElement("div");div.className="result";
-  div.innerHTML="<h3>🌷 "+esc(g.teacherName)+"</h3><div class='small'>"+fmt(g.start)+" - "+fmt(g.start+g.students.length*examDuration)+" | "+g.students.length+" طالبة</div><div class='buttons'><button class='green' onclick='copyList(this)'>📋 نسخ القائمة</button></div><pre>"+esc(out)+"</pre>";
+  div.innerHTML="<h3>🌷 "+esc(g.teacherName)+"</h3><div class='small'>"+fmtInGroup(g.start,g)+" - "+fmtInGroup(g.start+g.students.length*examDuration,g)+" | "+g.students.length+" طالبة</div><div class='buttons'><button class='green' onclick='copyList(this)'>📋 نسخ القائمة</button></div><pre>"+esc(out)+"</pre>";
   res.appendChild(div);
 });
 }
@@ -1112,7 +1124,7 @@ const found=[];
 generatedGroups.forEach(g=>g.students.forEach((st,index)=>{
 if(norm(st.name).includes(q))found.push({g,st,index});
 }));
-box.innerHTML=found.length?found.map(x=>"<div class='search-result'><b>"+esc(x.st.name)+"</b><div class='hint'>المعلمة: "+esc(x.g.teacherName)+" — "+fmt(x.st.start)+" - "+fmt(x.st.end)+"</div></div>").join(""):"<div class='hint'>لم أجد طالبة بهذا الاسم.</div>";
+box.innerHTML=found.length?found.map(x=>"<div class='search-result'><b>"+esc(x.st.name)+"</b><div class='hint'>المعلمة: "+esc(x.g.teacherName)+" — "+fmtInGroup(x.st.start,x.g)+" - "+fmtInGroup(x.st.end,x.g)+"</div></div>").join(""):"<div class='hint'>لم أجد طالبة بهذا الاسم.</div>";
 }
 function renderManualAddStudent(){
 const box=document.getElementById("manualAddStudent"); if(!box)return;
