@@ -289,9 +289,9 @@ function meridiemKind(p){
     .replace(/^ال/,"");
   if(!p)return "";
   /* كل صيغ الصباح تُوحّد إلى ص، بما فيها الصبح والصباح. */
-  if(/^(ص|صباح|صباحا|صبح|am)$/.test(p))return "am";
-  /* الظهر والعصر والمساء والاختصارات ظ/ع/م كلها تُوحّد إلى م. */
-  if(/^(م|مساء|مساءا|ظهر|ظهرا|عصر|عصرا|ظ|ع|pm)$/.test(p))return "pm";
+  if(/^(ص|صباح|صباحا|صبح|am|morning)$/.test(p))return "am";
+  /* الظهر والعصر والمساء والاختصارات ظ/ع/م وكذلك evening/afternoon/night تُوحّد إلى م. */
+  if(/^(م|مساء|مساءا|ظهر|ظهرا|عصر|عصرا|ظ|ع|pm|afternoon|evening|night)$/.test(p))return "pm";
   return "";
 }
 function timeToMin(v,p){
@@ -310,7 +310,7 @@ function fmt(x){
   return String(hh).padStart(2,"0")+":"+String(m).padStart(2,"0")+" "+s;
 }
 function extractTimes(text){
-  const P="(?:صباح(?:ا|ً)?|الصباح|الصبح|مساء(?:ا|ً)?|المساء|الظهر|ظهر(?:ا|ً)?|العصر|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm)";
+  const P="(?:صباح(?:ا|ً)?|الصباح|الصبح|مساء(?:ا|ً)?|المساء|الظهر|ظهر(?:ا|ً)?|العصر|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm|morning|afternoon|evening|night)";
   let raw=digits(String(text||"").replace(/[ًٌٍَُِّْـ]/g,""))
     .replace(/[٫٬]/g,".")
     .replace(/[–—−]/g,"-")
@@ -324,15 +324,15 @@ function extractTimes(text){
     const pm=s.match(new RegExp("(?<![ء-ي])("+P+")\\s*$","i"));
     if(pm){period=pm[1];s=s.slice(0,pm.index).trim();}
     if(!period)period=inheritedPeriod||"";
-    const m=s.match(/^(\d{1,2})\s*(?:(?:و\s*)?(ربع(?:\s*ساعة)?|ثلث|نص|نصف)|(إلا|الا)\s*(ربع|ثلث)|[:.]\s*(\d{1,2})|\s+(\d{1,2})\s*د(?:قيقة|قيقه)?)?$/i);
+    const m=s.match(/^(\d{1,2})\s*(?:(?:(?:و\s*)|(?:and\s*(?:a\s*)?))?(ربع(?:\s*ساعة)?|ثلث|نص|نصف|quarter|third|half)|(?:إلا|الا|minus)\s*(?:a\s*)?(ربع|ثلث|quarter|third)|[:.]\s*(\d{1,2})|\s+(\d{1,2})\s*(?:د(?:قيقة|قيقه)?|minutes?|mins?))?$/i);
     if(!m)return null;
     let h=Number(m[1]),mi=0;
     if(m[2]){
       const w=m[2].replace(/\s/g,"");
-      mi=/ربع/.test(w)?15:/ثلث/.test(w)?20:30;
+      mi=/ربع|quarter/i.test(w)?15:/ثلث|third/i.test(w)?20:30;
     }else if(m[3]){
       h=(h+23)%24;
-      mi=m[4]==="ثلث"?40:45;
+      mi=/ثلث|third/i.test(m[4])?40:45;
     }else if(m[5]!==undefined){
       mi=(m[5]==="5")?30:Number(m[5]);
     }else if(m[6]!==undefined){
@@ -371,7 +371,7 @@ function extractTimes(text){
   }
 
   /* مدى صريح: من 4 إلى 5 وربع، 5 ل 5 ونص، 4-6:30. */
-  const sep=raw.match(/^(?:من\s*)?(.+?)\s*(?:إلى|حتى|ل|-)\s*(.+)$/i);
+  const sep=raw.match(/^(?:(?:من|from)\s*)?(.+?)\s*(?:إلى|الى|حتى|ل|to|until|-)\s*(.+)$/i);
   if(sep){
     const r=rangePoints(sep[1],sep[2]);
     if(r)return r;
