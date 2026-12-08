@@ -428,7 +428,7 @@ function normalizedTextWithMap(value){
   return {text,map};
 }
 function findCompactNormalizedSpan(raw,needle){
-  const mapped=normalizedTextWithMap(raw),target=norm(needle).replace(/\\s+/g,"");
+  const mapped=normalizedTextWithMap(raw),target=norm(needle).replace(/\s+/g,"");
   if(!target)return null;
   let compact="",map=[];
   for(let i=0;i<mapped.text.length;i++){
