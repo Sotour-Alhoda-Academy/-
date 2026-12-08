@@ -321,7 +321,7 @@ function extractTimes(text){
   function point(value, inheritedPeriod){
     let s=String(value||"").trim().replace(/^من\s*/i,"").trim();
     let period="";
-    const pm=s.match(new RegExp("("+P+")\\s*$","i"));
+    const pm=s.match(new RegExp("(?<![ء-ي])("+P+")\\s*$","i"));
     if(pm){period=pm[1];s=s.slice(0,pm.index).trim();}
     if(!period)period=inheritedPeriod||"";
     const m=s.match(/^(\d{1,2})\s*(?:(?:و\s*)?(ربع(?:\s*ساعة)?|ثلث|نص|نصف)|(إلا|الا)\s*(ربع|ثلث)|[:.]\s*(\d{1,2})|\s+(\d{1,2})\s*د(?:قيقة|قيقه)?)?$/i);
