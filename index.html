@@ -1018,6 +1018,7 @@ function distribute(){
 }
 function buildOutput(g){
 let t=teachers.find(x=>x.id===g.teacherId),name=t?t.name:g.teacherName;
+let titlePrefix=norm(name)===norm("منال ناجي")?"الشيخة":"المعلمة";
 let actualStart=g.students.length?g.students[0].start:0;
 let actualEnd=g.students.length?g.students[g.students.length-1].end:actualStart;
 
@@ -1025,7 +1026,7 @@ let actualEnd=g.students.length?g.students[g.students.length-1].end:actualStart;
 let blank="\n\n";
 
 let out="*🌷( قائمه اختبار)🌷*"+blank;
-out+="*المعلمة: "+name+"*"+blank;
+out+="*"+titlePrefix+": "+name+"*"+blank;
 out+="🕐 "+fmtInGroup(actualStart,g)+" - "+fmtInGroup(actualEnd,g)+blank;
 out+="🔢 عدد الطالبات: "+g.students.length+blank;
 out+="•┈•┈•┈•┈⊰✿✿✿✿⊱┈•┈•┈•┈"+blank;
@@ -1041,7 +1042,7 @@ g.students.forEach((s,i)=>{
 out+=blank;
 out+="•┈•┈•┈•┈⊰✿✿✿✿⊱┈•┈•┈•┈•"+blank;
 
-out+="*المعلمه/ "+name+"*"+blank;
+out+="*"+titlePrefix+"/ "+name+"*"+blank;
 out+="*وسائل التواصل المتاحة:*"+blank;
 
 if(t){
