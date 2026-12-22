@@ -156,6 +156,7 @@ hr{border:0;border-top:1px solid #eee;margin:15px 0}
   <div class="modal-box">
     <div class="modal-head"><h3 id="modalTitle">➕ إضافة معلمة جديدة</h3><button type="button" class="gray" onclick="closeTeacher()">✕</button></div>
     <label>اسم المعلمة</label><input id="tName" type="text" placeholder="مثال: مرفت محمد">
+    <label>اللقب</label><input id="tAlias" type="text" placeholder="اختياري — اسم آخر تتعرف به المعلمة">
     <label>رقم الهاتف</label><input id="tPhone" type="text" placeholder="اختياري">
     <label>تليجرام</label><input id="tTelegram" type="text" placeholder="اختياري">
     <label>مسنجر</label><input id="tMessenger" type="text" placeholder="اختياري">
@@ -470,18 +471,17 @@ function findNormalizedSpan(raw,needle){
   /* مطابقة الاسم نفسه عند حذف المسافات بين أجزائه، مع الحفاظ على موضعه في النص الأصلي. */
   return findCompactNormalizedSpan(raw,needle);
 }
-function extractTeacherTime(text, teacherName){
+function extractTeacherTime(text, teacher){
   const raw=String(text||"");
+  const teacherName=typeof teacher==="string"?teacher:(teacher?.name||"");
   let span=null;
-  /* مرفت نجاتي اسم بديل للقالب المحفوظ باسم مرفت محمد. */
-  if(norm(teacherName)==="مرفت محمد") span=findNormalizedSpan(raw,"مرفت نجاتي");
+  if(typeof teacher==="object"&&teacher?.alias) span=findNormalizedSpan(raw,teacher.alias);
   if(!span) span=findNormalizedSpan(raw,teacherName);
   if(!span){
     const first=(teacherName||"").trim().split(/\s+/)[0]||"";
     span=findNormalizedSpan(raw,first);
   }
   let rest=span?raw.slice(span.end):raw;
-  /* إزالة فاصل ورقم ترتيب فقط بعد الاسم؛ لا نستخدم موضعًا من نص مطبّع لقص النص الأصلي. */
   rest=rest.replace(/^[\s\-–—_./\\:：*#()（）]+/,"").trim();
   return extractTimes(rest);
 }
@@ -500,39 +500,37 @@ const hasToken=(haystack,needle)=>{
   return false;
 };
 const hasCompactToken=(haystack,needle)=>!!findCompactNormalizedSpan(haystack,needle);
-/* عند تداخل الأسماء نختار الاسم الكامل الأطول، لا أول قالب في القائمة. */
-const exact=teachers.filter(t=>
-  hasToken(n,norm(t.name)) || hasCompactToken(text,t.name) ||
-  (norm(t.name)==="مرفت محمد" && (hasToken(n,norm("مرفت نجاتي")) || hasCompactToken(text,"مرفت نجاتي")))
-).sort((a,b)=>norm(b.name).length-norm(a.name).length);
-if(exact.length){
-  const longest=norm(exact[0].name).length;
-  const best=exact.filter(t=>norm(t.name).length===longest);
-  if(best.length===1)return best[0];
-  return {ambiguous:true,names:best.map(x=>x.name)};
+const candidates=teachers.map(t=>({teacher:t,names:[t.name,t.alias].filter(Boolean).map(x=>String(x).trim()).filter(Boolean)}));
+let exact=[];
+for(const item of candidates){
+  const matched=item.names.filter(name=>hasToken(n,norm(name))||hasCompactToken(text,name));
+  if(matched.length)exact.push({teacher:item.teacher,length:Math.max(...matched.map(x=>norm(x).length))});
 }
-
-/* الاسم المختصر المكوّن من كلمتين أو أكثر: نختار أطول بادئة مطابقة. */
+if(exact.length){
+  const longest=Math.max(...exact.map(x=>x.length));
+  const best=exact.filter(x=>x.length===longest);
+  const unique=[...new Map(best.map(x=>[x.teacher.id,x.teacher])).values()];
+  if(unique.length===1)return unique[0];
+  return {ambiguous:true,names:unique.map(x=>x.name)};
+}
 let prefixMatches=[],longestPrefix=1;
-for(const t of teachers){
-  const parts=norm(t.name).split(" ").filter(Boolean);
-  for(let count=2;count<=parts.length;count++){
-    const prefix=parts.slice(0,count).join(" ");
-    if(hasToken(n,prefix)||hasCompactToken(text,prefix)){
-      if(count>longestPrefix){longestPrefix=count;prefixMatches=[t];}
-      else if(count===longestPrefix&&!prefixMatches.some(x=>x.id===t.id))prefixMatches.push(t);
+for(const item of candidates){
+  for(const fullName of item.names){
+    const parts=norm(fullName).split(" ").filter(Boolean);
+    for(let count=2;count<=parts.length;count++){
+      const prefix=parts.slice(0,count).join(" ");
+      if(hasToken(n,prefix)||hasCompactToken(text,prefix)){
+        if(count>longestPrefix){longestPrefix=count;prefixMatches=[item.teacher];}
+        else if(count===longestPrefix&&!prefixMatches.some(x=>x.id===item.teacher.id))prefixMatches.push(item.teacher);
+      }
     }
   }
 }
 if(prefixMatches.length===1)return prefixMatches[0];
 if(prefixMatches.length>1)return {ambiguous:true,names:prefixMatches.map(x=>x.name)};
-
-/* الاسم الأول وحده يُقبل فقط إذا كان فريدًا بين جميع المعلمات. */
-const firstNameMatches=teachers.filter(t=>hasToken(n,norm(t.name).split(" ")[0]));
+const firstNameMatches=candidates.filter(item=>item.names.some(name=>hasToken(n,norm(name).split(" ")[0]))).map(item=>item.teacher);
 if(firstNameMatches.length===1)return firstNameMatches[0];
 if(firstNameMatches.length>1)return {ambiguous:true,names:firstNameMatches.map(x=>x.name)};
-
-/* احتفاظ بالمطابقة التقريبية السابقة للأخطاء الإملائية البسيطة. */
 function lev(a,b){
   let d=Array.from({length:b.length+1},(_,i)=>i);
   for(let i=0;i<a.length;i++){
@@ -544,19 +542,18 @@ function lev(a,b){
 }
 const words=n.split(/\s+/).filter(w=>w.length>=3);
 let best=[],min=99;
-for(const t of teachers){
-  const first=norm(t.name).split(" ")[0];
-  for(const word of words){
+for(const item of candidates){
+  const firstNames=item.names.map(name=>norm(name).split(" ")[0]).filter(Boolean);
+  for(const first of firstNames)for(const word of words){
     const distance=lev(word,first);
-    if(distance<min){min=distance;best=[t];}
-    else if(distance===min&&!best.some(x=>x.id===t.id))best.push(t);
+    if(distance<min){min=distance;best=[item.teacher];}
+    else if(distance===min&&!best.some(x=>x.id===item.teacher.id))best.push(item.teacher);
   }
 }
 if(min<=1&&best.length===1)return best[0];
 if(min<=1&&best.length>1)return {ambiguous:true,names:best.map(x=>x.name)};
 return null;
 }
-
 function removeEmojisAndDecorations(s){
 return String(s||"")
 .replace(/[\u{1F300}-\u{1FAFF}]/gu," ")
@@ -759,8 +756,8 @@ for(let i=0;i<lines.length;i++){
     continue;
   }
   if(t){
-    r=extractTeacherTime(line,t.name);
-    if(!r)r=extractTeacherTime(line,(t.name||'').trim().split(/\s+/)[0]);
+    r=extractTeacherTime(line,t);
+    if(!r)r=extractTeacherTime(line,t);
 
     // إذا لم يوجد وقت في نفس السطر، نفحص السطر التالي فقط.
     // لا نستخدمه إذا كان يحتوي على اسم معلمة أخرى.
@@ -911,7 +908,7 @@ async function openTeacher(){
 await refreshSharedTeachers();
 if(!await askTemplatePassword())return;
 document.getElementById("modalTitle").innerText="➕ إضافة معلمة جديدة";
-["editId","tName","tPhone","tTelegram","tMessenger","tWhatsapp","tNotes"].forEach(id=>document.getElementById(id).value="");
+["editId","tName","tAlias","tPhone","tTelegram","tMessenger","tWhatsapp","tNotes"].forEach(id=>document.getElementById(id).value="");
 document.getElementById("modal").classList.remove("hidden")
 }
 async function editTeacher(id){
@@ -921,6 +918,7 @@ let t=teachers.find(x=>x.id===id);if(!t)return;
 document.getElementById("modalTitle").innerText="✏️ تعديل قالب المعلمة";
 document.getElementById("editId").value=id;
 document.getElementById("tName").value=t.name||"";
+document.getElementById("tAlias").value=t.alias||"";
 document.getElementById("tPhone").value=t.phone||"";
 document.getElementById("tTelegram").value=t.telegram||"";
 document.getElementById("tMessenger").value=t.messenger||"";
@@ -932,7 +930,7 @@ function closeTeacher(){document.getElementById("modal").classList.add("hidden")
 async function saveTeacher(){
 let id=document.getElementById("editId").value,name=document.getElementById("tName").value.trim();
 if(!name){alert("اكتبي اسم المعلمة.");managerPassword="";return}
-const o={id:id||undefined,name,phone:document.getElementById("tPhone").value.trim(),telegram:document.getElementById("tTelegram").value.trim(),messenger:document.getElementById("tMessenger").value.trim(),whatsapp:document.getElementById("tWhatsapp").value.trim(),notes:document.getElementById("tNotes").value.trim()};
+const o={id:id||undefined,name,alias:document.getElementById("tAlias").value.trim(),phone:document.getElementById("tPhone").value.trim(),telegram:document.getElementById("tTelegram").value.trim(),messenger:document.getElementById("tMessenger").value.trim(),whatsapp:document.getElementById("tWhatsapp").value.trim(),notes:document.getElementById("tNotes").value.trim()};
 try{
   await writeSharedTemplate(id?"update":"add",o);
   await refreshSharedTeachers();closeTeacher();renderTeachers();
