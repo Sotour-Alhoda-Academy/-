@@ -322,6 +322,8 @@ function fmtInGroup(x,g){
   return fmt(x);
 }
 function extractTimes(text){
+  /* الأعداد المكتوبة بالكلمات في المواعيد: واحدة/واحده = 1. */
+  text=String(text||"").replace(/واحدة|واحده/g,"1");
   const P="(?:صباح(?:ا|ً)?|الصباح|الصبح|مساء(?:ا|ً)?|المساء|الظهر|ظهر(?:ا|ً)?|العصر|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm|morning|afternoon|evening|night)";
   let raw=digits(String(text||"").replace(/[ًٌٍَُِّْـ]/g,""))
     .replace(/[٫٬]/g,".")
@@ -469,7 +471,10 @@ function findNormalizedSpan(raw,needle){
 }
 function extractTeacherTime(text, teacherName){
   const raw=String(text||"");
-  let span=findNormalizedSpan(raw,teacherName);
+  let span=null;
+  /* مرفت نجاتي اسم بديل للقالب المحفوظ باسم مرفت محمد. */
+  if(norm(teacherName)==="مرفت محمد") span=findNormalizedSpan(raw,"مرفت نجاتي");
+  if(!span) span=findNormalizedSpan(raw,teacherName);
   if(!span){
     const first=(teacherName||"").trim().split(/\s+/)[0]||"";
     span=findNormalizedSpan(raw,first);
@@ -495,8 +500,10 @@ const hasToken=(haystack,needle)=>{
 };
 const hasCompactToken=(haystack,needle)=>!!findCompactNormalizedSpan(haystack,needle);
 /* عند تداخل الأسماء نختار الاسم الكامل الأطول، لا أول قالب في القائمة. */
-const exact=teachers.filter(t=>hasToken(n,norm(t.name))||hasCompactToken(text,t.name))
-  .sort((a,b)=>norm(b.name).length-norm(a.name).length);
+const exact=teachers.filter(t=>
+  hasToken(n,norm(t.name)) || hasCompactToken(text,t.name) ||
+  (norm(t.name)==="مرفت محمد" && (hasToken(n,norm("مرفت نجاتي")) || hasCompactToken(text,"مرفت نجاتي")))
+).sort((a,b)=>norm(b.name).length-norm(a.name).length);
 if(exact.length){
   const longest=norm(exact[0].name).length;
   const best=exact.filter(t=>norm(t.name).length===longest);
