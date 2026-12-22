@@ -323,11 +323,12 @@ function fmtInGroup(x,g){
 }
 function extractTimes(text){
   /* الأعداد المكتوبة بالكلمات في المواعيد: واحدة/واحده = 1. */
-  text=String(text||"").replace(/واحدة|واحده/g,"1");
+  text=String(text||"").replace(/(?:ال)?ساع(?:ه|ة)/g," ").replace(/واحدة|واحده/g,"1");
   const P="(?:صباح(?:ا|ً)?|الصباح|الصبح|مساء(?:ا|ً)?|المساء|الظهر|ظهر(?:ا|ً)?|العصر|عصر(?:ا|ً)?|ليل(?:ا|ً)?|ص|م|ظ|ع|ز|am|pm|morning|afternoon|evening|night)";
   let raw=digits(String(text||"").replace(/[ًٌٍَُِّْـ]/g,""))
     .replace(/[٫٬]/g,".")
     .replace(/[–—−]/g,"-")
+    .replace(/\.\s*\./g,"-")
     .replace(/الى/g,"إلى")
     .replace(/الا/g,"إلا")
     .trim();
